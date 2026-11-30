@@ -236,6 +236,41 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .check-row { display: flex; align-items: center; gap: 10px; padding: 7px 2px; font-size: 15px; cursor: pointer; }
 .check-row input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 
+/* ---------- Tablas del workbook ---------- */
+.t-rows { display: grid; gap: 10px; }
+.t-row { position: relative; display: grid; gap: 8px; padding: 12px 44px 12px 12px; background: var(--surface-2); border-radius: 14px; }
+.t-row.pairs .t-cell:first-child textarea { border-style: dashed; }
+.t-cell { display: grid; gap: 4px; }
+.t-lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+.t-cell.num input { width: 7em; }
+input[type=number], input[type=time] {
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; padding: 12px 14px; outline: none; width: 100%;
+}
+.t-arrow { text-align: center; color: var(--accent); font-weight: 700; line-height: 1; }
+.t-del { position: absolute; top: 6px; right: 4px; color: var(--muted); }
+.add-row { justify-self: start; }
+.table-read { display: grid; gap: 10px; }
+.pair-read, .row-read { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.pair-read p, .row-read p { margin: 0; white-space: pre-wrap; }
+.pair-neg { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.pair-neg + .pair-pos { margin-top: 6px; }
+.pair-pos { font-family: var(--serif); font-size: 17px; }
+.pair-pos::before { content: "→ "; color: var(--accent); font-family: var(--sans); font-weight: 700; }
+.row-read p + p { margin-top: 4px; }
+.table-total { margin: 8px 2px 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+.table-total.ok { color: var(--ok); }
+
+/* ---------- Fotos ---------- */
+.photo-box {
+  display: grid; place-items: center; width: 100%; min-height: 140px; padding: 0; overflow: hidden;
+  border: 1px dashed var(--line); border-radius: 16px; background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.photo-box span { display: inline-flex; align-items: center; gap: 8px; padding: 20px; }
+.photo-img { display: block; max-width: 100%; max-height: 360px; margin: 0 auto; border-radius: 14px; object-fit: contain; }
+.photo-box .photo-img { border-radius: 0; }
+.field .btn.small.danger { justify-self: start; }
+
 /* ---------- Lectura de una entrada ---------- */
 .read { display: grid; gap: 18px; }
 .read-field { display: grid; gap: 4px; }
@@ -293,14 +328,14 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 /* ---------- Barra de pestañas ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: calc(var(--tab-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--line);
 }
-.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: var(--muted); font-weight: 600; }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; line-height: 1.1; text-align: center; padding: 0 2px; color: var(--muted); font-weight: 600; }
 .tabbar a .i { width: 24px; height: 24px; }
 .tabbar a.on { color: var(--accent); }
 

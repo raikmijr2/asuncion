@@ -54,6 +54,7 @@ const ICONS = {
   self: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   sos: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
   hist: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7h6M9 10.5h4"/>',
   play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
   pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
   next: '<path d="M6 6l9 6-9 6z" fill="currentColor" stroke="none"/><path d="M18 6v12"/>',
@@ -84,7 +85,18 @@ async function loadState() {
 }
 const stageById = (id) => S.stages.find((s) => s.id === id);
 const activeStage = () => stageById(S.activeId);
-const scopeName = (scope) => (scope === 'self' ? 'Autoconcepto' : stageById(scope)?.title || 'Etapa');
+/* Ámbitos fijos (no dependen de una etapa) */
+const FIXED = {
+  self: { name: 'Autoconcepto', tab: 'self', href: '#/autoconcepto' },
+  workbook: { name: 'Workbook', tab: 'work', href: '#/workbook' },
+};
+const isFixed = (scope) => Object.prototype.hasOwnProperty.call(FIXED, scope);
+const validScope = (scope) => isFixed(scope) || !!stageById(scope);
+const scopeName = (scope) => FIXED[scope]?.name || stageById(scope)?.title || 'Etapa';
+/* Dónde vive cada ejercicio del workbook: en la etapa actual o en el ámbito común */
+const wbScopeFor = (id) => (EX[id].wbScope === 'stage' ? S.activeId : 'workbook');
+const tabFor = (scope, exId) => (FIXED[scope]?.tab || (EX[exId]?.group ? 'work' : ''));
+const groupLabel = (ex) => (ex.moment ? momentLabel(ex.moment) : WB_GROUPS.find((g) => g.id === ex.group)?.label || '');
 const exHref = (scope, id) => `#/ej/${encodeURIComponent(scope)}/${id}`;
 const momentLabel = (id) => MOMENTS.find((m) => m.id === id)?.label || '';
 const sortEntries = (list) => list.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
@@ -97,7 +109,7 @@ function personalize(v, p) {
   return v;
 }
 function exFor(id, scope) {
-  const p = (scope && scope !== 'self' && stageById(scope)?.person?.trim()) || 'ella';
+  const p = (scope && !isFixed(scope) && stageById(scope)?.person?.trim()) || 'ella';
   return personalize(EX[id], p);
 }
 
@@ -134,6 +146,10 @@ function previewHTML(e) {
     if (f.type === 'lines' && lines(v).length) {
       const L = lines(v);
       return `<ul class="mini-list">${L.slice(0, 3).map((x) => `<li>${esc(x)}</li>`).join('')}${L.length > 3 ? `<li class="more">+${L.length - 3} más</li>` : ''}</ul>`;
+    }
+    if (f.type === 'photo' || f.type === 'stage') continue;
+    if (f.type === 'table' && Array.isArray(v) && v.length) {
+      return `<p class="clamp">${esc(f.columns.map((c) => v[0][c.k]).filter(Boolean).join(' → '))}</p>`;
     }
     if (typeof v === 'string' && v.trim()) return `<p class="clamp">${esc(v)}</p>`;
     if (Array.isArray(v) && v.length) return `<p class="clamp">${esc(v.join(' · '))}</p>`;
@@ -173,7 +189,7 @@ function exListByMoment(scope, ids, all) {
 }
 
 const tipsHTML = (ex) => (ex.tips
-  ? `<details class="tips"><summary>Ideas para escribir</summary><ul>${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>`
+  ? `<details class="tips" ${ex.tipsOpen ? 'open' : ''}><summary>${esc(ex.tipsLabel || 'Ideas para escribir')}</summary><ul>${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>`
   : '');
 
 /* =========================================================
@@ -197,7 +213,11 @@ async function vHome() {
       </a>
       <button class="btn primary block lg" data-action="listen" data-stage="${st.id}">${ic('play')} Escuchar mis afirmaciones</button>`;
 
-    const items = [...st.exercises.map((id) => [st.id, id]), ...SELF_EX.map((id) => ['self', id])];
+    const items = [
+      ...st.exercises.map((id) => [st.id, id]),
+      ...SELF_EX.map((id) => ['self', id]),
+      ...WB_ALL.filter((id) => EX[id].routine).map((id) => [wbScopeFor(id), id]),
+    ];
     html += `<h2 class="sec">Tu rutina de hoy</h2>
       <p class="sec-hint">No hace falta hacerlo todo. Elige lo que te sirva hoy.</p><div class="routine">`;
     for (const m of MOMENTS) {
@@ -266,19 +286,19 @@ async function vStage(id) {
     </div></div>`;
 
   html += `<h2 class="sec">Ejercicios</h2>${exListByMoment(id, st.exercises, all)}
-    <p class="sec-hint center" style="margin-top:18px">Los ejercicios de autoconcepto tienen su propia pestaña: te acompañan en todas las etapas.</p>`;
+    <h3 class="moment-h">Del workbook</h3><div class="list">${WB_STAGE.map((x) => exRow(id, x, all)).join('')}</div>
+    <p class="sec-hint center" style="margin-top:18px">Los ejercicios de autoconcepto y el resto del workbook tienen su propia pestaña: te acompañan en todas las etapas.</p>`;
   return { title: st.title, back: '#/', tab: id === S.activeId ? 'home' : '', html };
 }
 
 async function vExercise(scope, exId) {
-  if (!EX[exId]) return null;
-  const st = scope === 'self' ? null : stageById(scope);
-  if (scope !== 'self' && !st) return null;
+  if (!EX[exId] || !validScope(scope)) return null;
+  const st = isFixed(scope) ? null : stageById(scope);
   const ex = exFor(exId, scope);
   const list = sortEntries((await DB.all('entries')).filter((e) => e.scope === scope && e.exerciseId === exId));
 
   let html = `<div class="ex-head"><span class="ex-ico big">${ex.icon}</span><div>
-      <span class="eyebrow">${esc(scopeName(scope))} · ${momentLabel(ex.moment)}</span>
+      <span class="eyebrow">${esc(scopeName(scope))} · ${esc(groupLabel(ex))}</span>
       <h1 class="h1">${esc(ex.title)}</h1>${ex.sub ? `<p class="sub">${esc(ex.sub)}</p>` : ''}</div></div>
     <p class="intro">${esc(ex.intro)}</p>${tipsHTML(ex)}`;
 
@@ -292,9 +312,11 @@ async function vExercise(scope, exId) {
 
   html += `<a class="btn primary block lg" href="#/nueva/${encodeURIComponent(scope)}/${exId}">${ic('plus')} Nueva entrada</a>
     <h2 class="sec">Historial <span class="count">${list.length}</span></h2>
+    ${ex.summary && list.length ? `<p class="sec-hint">${esc(ex.summary(list))}</p>` : ''}
     ${list.length ? `<div class="list">${list.map((e) => entryCard(e, false)).join('')}</div>` : '<div class="empty">Todavía no hay entradas. La primera puede ser hoy.</div>'}`;
 
-  return { title: ex.title, back: scope === 'self' ? '#/autoconcepto' : `#/etapa/${scope}`, tab: scope === 'self' ? 'self' : '', html };
+  const back = FIXED[scope]?.href || (ex.group ? '#/workbook' : `#/etapa/${scope}`);
+  return { title: ex.title, back, tab: tabFor(scope, exId), html };
 }
 
 async function vEntry(id) {
@@ -304,9 +326,15 @@ async function vEntry(id) {
   const d = e.data || {};
   let body = '';
   for (const f of ex.fields) {
-    if (f.type === 'note' || f.type === 'timer') continue;
+    if (f.type === 'note' || f.type === 'timer' || f.type === 'stage') continue;
     const v = d[f.k];
-    if (f.type === 'lines') {
+    if (f.type === 'photo') {
+      if (v) body += `<div class="read-field"><span class="lbl">${esc(f.label)}</span><img class="photo-img" src="${esc(v)}" alt="${esc(f.label)}"></div>`;
+    } else if (f.type === 'table') {
+      if (Array.isArray(v) && v.length) body += `<div class="read-field"><span class="lbl">${esc(f.label)}</span>${tableReadHTML(f, v)}</div>`;
+    } else if (f.type === 'date') {
+      if (v) body += `<div class="read-field"><span class="lbl">${esc(f.label)}</span><p class="prose">${esc(cap(fmtLong(v)))}</p></div>`;
+    } else if (f.type === 'lines') {
       const L = lines(v);
       if (L.length) body += `<div class="read-field"><span class="lbl">${esc(f.label)}</span><ul class="read-list">${L.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     } else if (f.type === 'chips' || f.type === 'choice') {
@@ -326,8 +354,92 @@ async function vEntry(id) {
       <a class="btn primary" href="#/entrada/${e.id}/editar">${ic('edit')} Editar</a>
     </div>
     <p class="stamp">Escrita ${fmtStamp(e.createdAt)}${edited}</p>`;
-  return { title: ex.title, back: exHref(e.scope, e.exerciseId), tab: e.scope === 'self' ? 'self' : '', html };
+  return { title: ex.title, back: exHref(e.scope, e.exerciseId), tab: tabFor(e.scope, e.exerciseId), html };
 }
+
+/* ---------- Tablas (filas con varias columnas) ---------- */
+function tableReadHTML(f, rows) {
+  const items = rows.map((r) => {
+    if (f.pairs) {
+      const [a, b] = f.columns;
+      return `<div class="pair-read">${r[a.k] ? `<p class="pair-neg">${esc(r[a.k])}</p>` : ''}${r[b.k] ? `<p class="pair-pos">${esc(r[b.k])}</p>` : ''}</div>`;
+    }
+    return `<div class="row-read">${f.columns.filter((c) => r[c.k]).map((c) => `<p><span class="muted">${esc(c.label)}:</span> ${esc(r[c.k])}${c.type === 'number' && c.max === 10 ? '/10' : ''}</p>`).join('')}</div>`;
+  }).join('');
+  const sumCol = f.columns.find((c) => c.sum);
+  let total = '';
+  if (sumCol) {
+    const n = rows.reduce((s, r) => s + (Number(r[sumCol.k]) || 0), 0);
+    const ok = sumCol.goal ? n >= sumCol.goal : true;
+    total = `<p class="table-total ${ok ? 'ok' : ''}">Total: ${n} ${esc(sumCol.unit || '')} al día${sumCol.goal ? ` · objetivo ${sumCol.goal} ${esc(sumCol.unit || '')}` : ''}</p>`;
+  }
+  return `<div class="table-read">${items}</div>${total}`;
+}
+
+function tableRowHTML(f, r = {}) {
+  const cells = f.columns.map((c) => {
+    const val = esc(r[c.k] ?? '');
+    const input = c.type === 'textarea'
+      ? `<textarea rows="2" data-col="${c.k}">${val}</textarea>`
+      : c.type === 'number'
+        ? `<input type="number" inputmode="numeric" data-col="${c.k}" value="${val}" ${c.min != null ? `min="${c.min}"` : ''} ${c.max != null ? `max="${c.max}"` : ''}>`
+        : `<input type="text" data-col="${c.k}" value="${val}">`;
+    return `<label class="t-cell ${c.type === 'number' ? 'num' : ''}"><span class="t-lbl">${esc(c.label)}</span>${input}</label>`;
+  }).join(f.pairs ? '<span class="t-arrow" aria-hidden="true">↓</span>' : '');
+  return `<div class="t-row ${f.pairs ? 'pairs' : ''}">${cells}<button type="button" class="icon-btn t-del" data-action="del-row" aria-label="Quitar esta fila">${ic('trash')}</button></div>`;
+}
+
+function tableFieldHTML(f, v) {
+  const rows = Array.isArray(v) && v.length ? v : Array.from({ length: f.minRows || 1 }, () => ({}));
+  return `<div class="field" data-table="${f.k}"><span class="lbl">${esc(f.label)}</span>
+    <div class="t-rows">${rows.map((r) => tableRowHTML(f, r)).join('')}</div>
+    <button type="button" class="btn ghost small add-row" data-action="add-row" data-table="${f.k}">${ic('plus')} Añadir fila</button></div>`;
+}
+
+/* ---------- Fotos (se reducen y se guardan dentro de la entrada) ---------- */
+function photoFieldHTML(f, v) {
+  return `<div class="field" data-photo="${f.k}"><span class="lbl">${esc(f.label)}</span>
+    <button type="button" class="photo-box" data-action="pick-photo" data-photo="${f.k}" aria-label="Elegir foto">
+      ${v ? `<img class="photo-img" src="${esc(v)}" alt="">` : `<span>${ic('upload')} Toca para añadir una foto</span>`}
+    </button>
+    ${v ? `<button type="button" class="btn ghost small danger" data-action="del-photo" data-photo="${f.k}">${ic('trash')} Quitar foto</button>` : ''}
+    <input type="hidden" name="${f.k}" value="${esc(v || '')}">
+    <input type="file" accept="image/*" data-photo-input="${f.k}" hidden></div>`;
+}
+
+async function resizeImage(file, max = 900) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('No se ha podido leer la imagen'));
+      i.src = url;
+    });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function setPhoto(field, dataUrl) {
+  const form = field.closest('form');
+  const k = field.dataset.photo;
+  const f = { k, label: field.querySelector('.lbl').textContent };
+  field.outerHTML = photoFieldHTML(f, dataUrl);
+  form?.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/* Campos del formulario abierto (para añadir filas a sus tablas) */
+let currentFields = [];
+
+/* Contador «3/10» para listas con objetivo */
+const countText = (ta, target) => `${lines(ta.value).length}/${target}${lines(ta.value).length >= target ? ' ✓' : ''}`;
 
 /* ---------- Formulario de entrada ---------- */
 function ideasHTML(f) {
@@ -335,11 +447,23 @@ function ideasHTML(f) {
   return `<div class="ideas"><span class="ideas-lbl">Ideas</span>${f.ideas.map((t) => `<button type="button" class="idea" data-action="idea" data-target="${f.k}" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
 }
 
-function fieldHTML(f, v) {
+function fieldHTML(f, v, scope) {
   const id = `f-${f.k}`;
   switch (f.type) {
     case 'note':
       return `<div class="note">${esc(f.text)}</div>`;
+    case 'stage': {
+      const st = stageById(scope);
+      return st ? `<div class="card affs-card" style="margin:0"><span class="eyebrow">Mi etapa: ${esc(st.title)} · mis 3 afirmaciones</span>${affsHTML(st)}</div>` : '';
+    }
+    case 'table':
+      return tableFieldHTML(f, v);
+    case 'photo':
+      return photoFieldHTML(f, v);
+    case 'date':
+    case 'time':
+      return `<div class="field"><label class="lbl" for="${id}">${esc(f.label)}</label>
+        <input type="${f.type}" id="${id}" name="${f.k}" value="${esc(v || '')}"></div>`;
     case 'timer':
       return `<div class="field"><span class="lbl">${esc(f.label)}</span>
         <button type="button" class="vis-timer" data-action="vis-timer" data-secs="${f.secs || 10}">
@@ -356,7 +480,7 @@ function fieldHTML(f, v) {
         <input type="text" id="${id}" name="${f.k}" value="${esc(v || '')}" placeholder="${esc(f.placeholder || '')}">${ideasHTML(f)}</div>`;
     default:
       return `<div class="field"><label class="lbl" for="${id}">${esc(f.label)}</label>
-        ${f.type === 'lines' ? '<span class="hint">Una por línea</span>' : ''}
+        ${f.type === 'lines' ? `<span class="hint">Una por línea${f.target ? ` · <b data-count="${f.target}">${lines(v).length}/${f.target}</b>` : ''}</span>` : ''}
         <textarea id="${id}" name="${f.k}" rows="${f.rows || 4}" placeholder="${esc(f.placeholder || '')}">${esc(v || '')}</textarea>${ideasHTML(f)}</div>`;
   }
 }
@@ -364,8 +488,12 @@ function fieldHTML(f, v) {
 function collect(ex, form) {
   const data = {};
   for (const f of ex.fields) {
-    if (f.type === 'note' || f.type === 'timer') continue;
-    if (f.type === 'chips' || f.type === 'choice') {
+    if (f.type === 'note' || f.type === 'timer' || f.type === 'stage') continue;
+    if (f.type === 'table') {
+      data[f.k] = $$(`[data-table="${f.k}"] .t-row`, form)
+        .map((row) => Object.fromEntries($$('[data-col]', row).map((i) => [i.dataset.col, i.value.trim()])))
+        .filter((r) => Object.values(r).some(Boolean));
+    } else if (f.type === 'chips' || f.type === 'choice') {
       const vals = $$(`[data-field="${f.k}"] .chip.on`, form).map((b) => b.dataset.value);
       data[f.k] = f.type === 'choice' ? vals[0] || '' : vals;
     } else {
@@ -384,14 +512,28 @@ async function vEntryForm(scope, exId, entryId) {
     scope = entry.scope;
     exId = entry.exerciseId;
   }
-  if (!EX[exId]) return null;
-  if (scope !== 'self' && !stageById(scope)) return null;
+  if (!EX[exId] || !validScope(scope)) return null;
   const ex = exFor(exId, scope);
 
   const draftKey = entry ? null : `asuncion:draft:${scope}/${exId}`;
   const draft = draftKey ? ls.get(draftKey) : null;
   const useDraft = draft && hasContent(draft.data || {});
-  const data = entry ? entry.data || {} : useDraft ? draft.data : {};
+  let data;
+  if (entry) {
+    data = entry.data || {};
+  } else {
+    // Valores por defecto y campos que se arrastran de la última entrada
+    const defaults = {};
+    const carried = ex.fields.filter((f) => f.carry);
+    const last = carried.length
+      ? sortEntries((await DB.all('entries')).filter((e) => e.scope === scope && e.exerciseId === exId))[0]
+      : null;
+    for (const f of ex.fields) {
+      if (f.carry && last?.data?.[f.k]) defaults[f.k] = last.data[f.k];
+      else if (typeof f.default === 'function') defaults[f.k] = f.default();
+    }
+    data = { ...defaults, ...(useDraft ? draft.data : {}) };
+  }
   const date = entry ? entry.date : (useDraft && draft.date) || todayISO();
   const cancelHref = entry ? `#/entrada/${entry.id}` : exHref(scope, exId);
 
@@ -402,7 +544,7 @@ async function vEntryForm(scope, exId, entryId) {
     <form id="entry-form" class="form" autocomplete="off">
       ${useDraft ? `<div class="draft-note"><span>Has recuperado un borrador sin guardar.</span><button type="button" class="btn ghost small" data-action="discard-draft" data-key="${esc(draftKey)}">Descartar</button></div>` : ''}
       <div class="field"><label class="lbl" for="f-date">Fecha</label><input type="date" id="f-date" name="__date" value="${date}" required></div>
-      ${ex.fields.map((f) => fieldHTML(f, data[f.k])).join('')}
+      ${ex.fields.map((f) => fieldHTML(f, data[f.k], scope)).join('')}
       <div class="form-actions">
         <a class="btn ghost" href="${cancelHref}">Cancelar</a>
         <button class="btn primary" type="submit">${ic('check')} Guardar</button>
@@ -411,6 +553,7 @@ async function vEntryForm(scope, exId, entryId) {
 
   const mount = () => {
     const form = $('#entry-form');
+    currentFields = ex.fields;
     let t;
     if (draftKey) {
       form.addEventListener('input', () => {
@@ -435,7 +578,7 @@ async function vEntryForm(scope, exId, entryId) {
       location.hash = entry ? `#/entrada/${rec.id}` : exHref(scope, exId);
     });
   };
-  return { title: ex.title, back: cancelHref, tab: scope === 'self' ? 'self' : '', html, mount };
+  return { title: ex.title, back: cancelHref, tab: tabFor(scope, exId), html, mount };
 }
 
 /* ---------- Autoconcepto ---------- */
@@ -449,6 +592,25 @@ async function vSelf() {
     </div>
     <h2 class="sec">Ejercicios</h2>${exListByMoment('self', SELF_EX, all)}`;
   return { title: 'Autoconcepto', tab: 'self', html };
+}
+
+/* ---------- Workbook del coach ---------- */
+async function vWorkbook() {
+  const all = await DB.all('entries');
+  const st = activeStage();
+  let html = `<div class="stage-head"><span class="eyebrow">Ejercicios de mis sesiones</span><h1 class="stage-title">Workbook</h1></div>`;
+  for (const g of WB_GROUPS) {
+    const rows = g.ids.map((id) => {
+      const sc = wbScopeFor(id);
+      return sc ? exRow(sc, id, all) : '';
+    }).join('');
+    html += `<h2 class="sec">${esc(g.label)}</h2>`;
+    if (g.id === 'deseo') {
+      html += `<p class="sec-hint">${st ? `Se guardan en tu etapa actual: ${esc(st.title)}.` : 'Crea una etapa para trabajar tu deseo.'}</p>`;
+    }
+    html += `<div class="list">${rows}</div>`;
+  }
+  return { title: 'Workbook', tab: 'work', html };
 }
 
 /* ---------- Momento difícil ---------- */
@@ -470,7 +632,10 @@ async function vSos() {
     ['chico-seguro', 'self', 'Me siento inseguro ante una situación'],
     ['lo-mejor', 'self', 'Tengo miedo al futuro'],
     ['inseguridades', 'self', 'Tengo un pensamiento negativo sobre mí'],
-  ].filter(([id, sc]) => sc && (sc === 'self' || st.exercises.includes(id)));
+    ['wb-emergencia', 'workbook', 'Me estoy tratando mal'],
+    ['wb-carta', 'workbook', 'Me bloqueo y no sé qué hacer'],
+    ['wb-amuleto', 'workbook', 'Necesito cambiar de mentalidad ya'],
+  ].filter(([id, sc]) => sc && (isFixed(sc) || st.exercises.includes(id)));
   html += `<h2 class="sec">¿Qué te está pasando?</h2><div class="list">${options.map(([id, sc, label]) => `
     <a class="ex-row" href="#/nueva/${encodeURIComponent(sc)}/${id}"><span class="ex-ico">${EX[id].icon}</span>
       <span class="ex-body"><span class="ex-title">${esc(label)}</span><span class="ex-meta">${esc(exFor(id, sc).title)}</span></span>${ic('arrow')}</a>`).join('')}</div>`;
@@ -504,7 +669,11 @@ async function vHistory() {
     cells += `<i class="${cls}" title="${esc(fmtShort(iso))}: ${n}"></i>`;
   }
 
-  const groups = [...S.stages.map((s) => [s.id, s.title, s.exercises]), ['self', 'Autoconcepto', SELF_EX]];
+  const groups = [
+    ...S.stages.map((s) => [s.id, s.title, [...s.exercises, ...WB_STAGE]]),
+    ['self', 'Autoconcepto', SELF_EX],
+    ['workbook', 'Workbook', WB_COMMON],
+  ];
   const opts = groups.map(([sc, name, ids]) => `<optgroup label="${esc(name)}">${ids.map((id) => {
     const v = `${sc}/${id}`;
     return `<option value="${esc(v)}" ${histFilter === v ? 'selected' : ''}>${esc(exFor(id, sc).title)}</option>`;
@@ -651,6 +820,7 @@ async function route(p) {
     case 'nueva': return vEntryForm(b, c, null);
     case 'entrada': return c === 'editar' ? vEntryForm(null, null, b) : vEntry(b);
     case 'autoconcepto': return vSelf();
+    case 'workbook': return vWorkbook();
     case 'sos': return vSos();
     case 'historial': return vHistory();
     case 'ajustes': return vSettings();
@@ -1200,6 +1370,22 @@ const ACTIONS = {
     ta.focus();
   },
   'vis-timer': (el) => visTimer(el),
+  'add-row': (el) => {
+    const field = el.closest('.field[data-table]');
+    const f = currentFields.find((x) => x.k === el.dataset.table);
+    if (!field || !f) return;
+    const rows = $('.t-rows', field);
+    rows.insertAdjacentHTML('beforeend', tableRowHTML(f));
+    rows.lastElementChild.querySelector('[data-col]')?.focus();
+    el.closest('form')?.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  'del-row': (el) => {
+    const form = el.closest('form');
+    el.closest('.t-row')?.remove();
+    form?.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  'pick-photo': (el) => $(`[data-photo-input="${el.dataset.photo}"]`)?.click(),
+  'del-photo': (el) => setPhoto(el.closest('[data-photo]'), ''),
   'discard-draft': (el) => { ls.del(el.dataset.key); render(); },
   'del-entry': async (el) => {
     if (!confirm('¿Borrar esta entrada? No se puede deshacer.')) return;
@@ -1262,11 +1448,28 @@ document.addEventListener('click', (ev) => {
   Promise.resolve(fn(el, ev)).catch((err) => { console.error(err); toast('Algo ha fallado. Inténtalo de nuevo.'); });
 });
 
-document.addEventListener('change', (ev) => {
-  if (ev.target.dataset?.change === 'hist-filter') {
-    histFilter = ev.target.value;
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el.dataset?.change === 'hist-filter') {
+    histFilter = el.value;
     render(true);
+  } else if (el.dataset?.photoInput) {
+    const file = el.files?.[0];
+    if (!file) return;
+    try {
+      setPhoto(el.closest('[data-photo]'), await resizeImage(file));
+    } catch (err) {
+      console.error(err);
+      toast('No se ha podido cargar la foto.');
+    }
   }
+});
+
+document.addEventListener('input', (ev) => {
+  const ta = ev.target;
+  if (ta.tagName !== 'TEXTAREA') return;
+  const counter = ta.closest('.field')?.querySelector('[data-count]');
+  if (counter) counter.textContent = countText(ta, Number(counter.dataset.count));
 });
 
 /* =========================================================
